@@ -1,0 +1,47 @@
+<!doctype html><meta charset="utf-8"><title>Calc file verification</title><pre>Testing files…</pre>
+<script type="module">
+import {Grid} from './engine.js'
+import {xlsx,ods as exportOds,readOffice} from './files.js'
+const out=document.querySelector('pre')
+function check(ok,label){if(!ok)throw Error(label);out.textContent+='\nPASS '+label}
+try{
+ const g=new Grid([['A1','12'],['B1','=A1*4'],['C1',"'0001"],['XFD1048576','¡Hola!']])
+ const bytes=new Uint8Array(await xlsx([{name:'A&B',grid:g,merges:['F4:G5'],widths:{2:160},heights:{7:45},freezeRow:true,freezeCol:true,styles:new Map([['H3',{format:'euro'}],['I3',{format:'sterling'}],['E3',{choices:['Yes','No']}],['F3',{rule:'positive'}],['A1',{bold:true,bg:'#11aa77',format:'percent'}]])},{name:'Empty',grid:new Grid()}]).arrayBuffer())
+ const sheets=await readOffice(bytes)
+ check(sheets.length===2&&sheets[0].name==='A&B','two sheets and escaped name')
+ check(sheets[0].merges[0]==='F4:G5','merged range')
+ const snapshot=await readOffice(new Uint8Array(await xlsx([{name:'Array',grid:new Grid([['A1','=SEQUENCE(3,2)']])}]).arrayBuffer()))
+ check(snapshot[0].grid.cells.get('A1')==='1'&&snapshot[0].grid.value('B3')===6,'array snapshot')
+ check(sheets[0].styles.get('H3').format==='euro'&&sheets[0].styles.get('I3').format==='sterling','currency symbols preserved')
+ const style=sheets[0].styles.get('A1')
+ check(style.bold&&style.bg==='#11aa77'&&style.format==='percent','XLSX basic styles')
+ check(sheets[0].widths[2]===160&&sheets[0].heights[7]===45&&sheets[0].freezeRow&&sheets[0].freezeCol,'dimensions and freeze')
+ check(sheets[0].styles.get('E3').choices.join(',')==='Yes,No'&&sheets[0].styles.get('F3').rule==='positive','validation')
+ const open=await readOffice(new Uint8Array(await exportOds(sheets).arrayBuffer()),true)
+ check(open[0].grid.value('B1')===48&&open[0].grid.value('XFD1048576')==='¡Hola!','sparse ODS export')
+ const copy=sheets[0].grid
+ check(copy.value('B1')===48&&copy.value('C1')==='0001'&&copy.value('XFD1048576')==='¡Hola!','XLSX formula, text and last cell')
+ const fixtures=await (await fetch('./fixtures.txt')).json()
+ const load=async k=>(await readOffice(Uint8Array.from(atob(fixtures[k]),c=>c.charCodeAt(0)),k==='ods'))[0].grid
+ const [advanced]=await readOffice(Uint8Array.from(atob(fixtures.advanced),c=>c.charCodeAt(0)))
+ check(advanced.grid.value('E2')===2,'FALSE used by IF')
+ check(advanced.grid.value('C1')===1462&&advanced.info.dates===1,'1904 conversion')
+ check(advanced.info.unresolved===1&&advanced.grid.value('C2')===11,'missing master flagged')
+ check(advanced.grid.show('B3')==='#N/A'&&advanced.grid.value('D3')==='#N/A','error and text stay distinct')
+ check(advanced.info.differences.join(',')==='C3'&&advanced.grid.value('C3')===5,'stale cache flagged without changing formula')
+ check(advanced.grid.value('E3')===2,'prefixed XMATCH')
+ const [again]=await readOffice(new Uint8Array(await xlsx([advanced]).arrayBuffer()))
+ check(again.grid.show('B3')==='#N/A'&&again.grid.value('E3')===2&&!again.info.differences.length,'errors and lookup round trip')
+ advanced.grid.set('A2','12')
+ check(advanced.grid.value('B2')===16&&advanced.grid.cells.get('B2')==='=A2+$A$1','shared formula recalculates')
+ const excel=await load('xlsx')
+ check(excel.value('A1')==='Test'&&excel.value('D4')===18,'compressed XLSX shared strings and dependencies')
+ const ods=await load('ods')
+ check(ods.value('C2')===14&&ods.value('B1')==='Mañana','compressed ODS values and repeats')
+ const bulk=new Grid(Array.from({length:8200},(_,i)=>['A'+(i+1),String(i)]))
+ const updates=[]
+ const [large]=await readOffice(new Uint8Array(await xlsx([{name:'Bulk',grid:bulk}]).arrayBuffer()),false,(_,n)=>updates.push(n))
+ check(updates.join(',')==='4096,8192'&&large.grid.value('A8200')===8199,'chunked import and last row')
+ out.textContent+='\nDONE'
+}catch(e){out.textContent+='\nFAIL '+e.stack}
+</script>

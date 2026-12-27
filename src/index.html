@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Penko Calc</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"></head>
+<body spellcheck="false" translate="no">
+<header><button id="left">☰</button><img src="icon.svg" width="42" height="42" alt=""><strong>Penko <b>Calc</b></strong><input id="title" aria-label="Workbook"><button id="language">ES</button><button id="help">?</button><button id="save" class="solid"></button><button id="right">☷</button></header>
+<nav id="tools"></nav><nav id="ribbon"></nav><aside id="panel" hidden></aside>
+<section id="formula"><button id="exitFocus"></button><input id="address" aria-label="Cell" spellcheck="false"><i><button id="fx">ƒx</button></i><input id="raw" aria-label="Formula" autocomplete="off" spellcheck="false"><select id="picker" hidden></select><button id="commands"></button></section>
+<main><div id="scroll" tabindex="0" role="grid" aria-rowcount="1048576" aria-colcount="16384"><div id="spacer" aria-hidden="true"></div><div class="activeRow" role="row"><div role="gridcell" aria-selected="true"></div></div></div><canvas></canvas><input id="edit" hidden autocomplete="off" spellcheck="false"></main>
+<footer><button id="add">＋</button><div id="tabs"></div><span id="stats"></span><output></output><button id="zoom">100%</button></footer>
+<input type="file" id="file" accept=".xlsx,.ods,.csv,.tsv,.pcalc,.pcalcx" hidden>
+<dialog aria-labelledby="heading"><div class="head"><strong id="heading"></strong><button id="close">✕</button></div><div id="content"></div></dialog>
+<script type="module" src="app.js"></script></body></html>
