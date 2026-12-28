@@ -1,1 +1,28 @@
-{"name":"penko-calc","private":true,"version":"0.2.0","type":"module","scripts":{"build":"node --check src/insights.js && node --check src/analysis.js && node --check src/business.js && node --check src/app.js && node --check src/engine.js && node --check src/importer.js && node --check src/files.js && node --check src/language.js && node --check src/studio.js && node --check src/worker.js && node --check src/calculate.js && node --check src/review.js && node --check src/pivot.js && node --check src/workbook.js && node --check src/library.js && node build.js","dev":"node serve.js","test":"node tests/core.test.js"}}
+{
+  "name": "penko-calc",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "license": "GPL-3.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^5.0.2"
+  }
+}
