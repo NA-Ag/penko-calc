@@ -1,6 +1,6 @@
 import {select,updateSheet} from '../calc/book'
 import {app,grid,sheet} from '../calc/state'
-import {fitColumns,mergeSelection,resizeAxis,unmergeSelection} from '../calc/tools'
+import {fitColumns,lineTools,mergeSelection,resizeAxis,unmergeSelection} from '../calc/tools'
 import {Act} from '../components/actions'
 import {Field,useDraft} from '../components/ui'
 import {csvOut} from '../core/files'
@@ -17,6 +17,8 @@ function Size({horizontal,id,size,label}:{horizontal:boolean;id:number;size:numb
 export function LayoutPanel(){
  const {widths,heights}=sheet(),panes:['freezeRow'|'freezeCol',string][]=[['freezeRow',t('First row','Primera fila')],['freezeCol',t('First column','Primera columna')]]
  return <>
+  <h3>{t('Rows and columns','Filas y columnas')+' · '+rangeLabel()}</h3>
+  {lineTools().map(([label,run])=><Act key={label} run={run}>{label}</Act>)}
   <h3>{t('Merge cells','Combinar celdas')}</h3>
   <Actions><Act run={mergeSelection}>{t('Merge selection','Combinar selección')}</Act><Act run={unmergeSelection}>{t('Unmerge','Separar celdas')}</Act></Actions>
   <h3>{t('Freeze panes','Inmovilizar paneles')}</h3>

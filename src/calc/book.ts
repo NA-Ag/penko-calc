@@ -1,11 +1,14 @@
 import {flushSync} from 'react-dom'
 import {column,Grid,link,point,rows as maxRows,area} from '../core/engine'
+import {formulaFormat,readEntry} from '../core/files'
 import {limits} from '../core/language'
+import {resizePlan,type Plan} from '../core/structure'
 import {store,entry} from '../core/library'
 import {extendTable} from '../core/review'
 import {errorText,isNumber,type CellStyle,type Rows,type Sheet,type SheetInput,type Styles,type Value} from '../core/types'
-import {pack,prepare,protectedCell,renamePlan} from '../core/workbook'
+import {display,pack,prepare,protectedCell,renamePlan} from '../core/workbook'
 import {spanish,t} from '../language'
+import {adopt,leave,replaceSafely,seal,touch,type Origin} from '../saving/autosave'
 import {checkWorker,discardWorker,onResults,painted,screenValue,sendPatch} from './calculator'
 import {cellBox,dom,redraw,scrollToCell} from './viewport'
 import {app,emit,grid,key,anchorKey,narrow,range,selected,sheet,single,type Command,type DialogAction,type DialogSpec,type Recovery,type Section} from './state'
@@ -42,6 +45,9 @@ export function problem(e:unknown){
 export function attempt(fn:()=>unknown){try{fn()}catch(e){problem(e)}}
 export function confirmReplace(fn:()=>void){
  if(!app.dirty)return fn()
+ replaceSafely(fn,()=>askReplace(fn))
+}
+export function askReplace(fn:()=>void){
  modal(t('Replace workbook?','¿Reemplazar el libro?'),t('Unsaved edits will be lost.','Se perderán los cambios sin guardar.'),[
   {label:t('Cancel','Cancelar'),run:closeDialog},
   {label:t('Replace','Reemplazar'),run:()=>{closeDialog();fn()},primary:true}
@@ -49,21 +55,23 @@ export function confirmReplace(fn:()=>void){
 }
 
 // Opening and creating workbooks
-export function reset(name:string,data:SheetInput[]){
+export function reset(name:string,data:SheetInput[],origin:Origin='template'){
  if(!data.length||data.length>256||data.some(s=>!s.name||s.name.length>31))throw Error()
- app.sheets=prepare(data);hooks.leavePrivate();stopRecovery();app.revision++
+ const sheets=prepare(data)
+ hooks.leavePrivate();leave();stopRecovery()
+ app.sheets=sheets;app.revision++
  app.recording=false;app.recorded=[];hidePanel()
  app.active=0;app.title=name;app.dirty=false;app.undo=[];app.redo=[];app.script=null
- switchTo(0)
+ adopt(origin);switchTo(0)
 }
 export function fresh(){reset(t('Untitled','Sin título'),[{name:t('Sheet 1','Hoja 1'),grid:new Grid()}])}
-export function sample(){
+export function sample(origin:Origin='template'){
  const data:Rows=[[t('Material','Material'),t('Quantity','Cantidad'),t('Unit cost','Costo unitario'),t('Total','Total')],
   [t('Notebooks','Cuadernos'),24,18],[t('Pencils','Lápices'),48,4],[t('Folders','Carpetas'),24,7],[t('Paint sets','Pinturas'),6,55],[t('Paper','Papel'),3,92]]
  const g=new Grid()
  data.forEach((r,i)=>{r.forEach((v,j)=>g.set(column(j+1)+(i+1),String(v)));if(i)g.set('D'+(i+1),'=B'+(i+1)+'*C'+(i+1))})
  g.set('A7','Total');g.set('D7','=SUM(D2:D6)')
- reset(t('Classroom supplies','Material escolar'),[{name:t('Budget','Presupuesto'),grid:g,example:true,tables:{Supplies:'A1:D6'}}])
+ reset(t('Classroom supplies','Material escolar'),[{name:t('Budget','Presupuesto'),grid:g,example:true,tables:{Supplies:'A1:D6'}}],origin)
 }
 export function setTitle(name:string){
  app.title=name;app.dirty=true;queueRecovery();emit()
@@ -123,9 +131,38 @@ function remember(command:Command){
  if(app.undo.length>80)app.undo.shift()
  app.redo=[]
 }
-export function enter(entries:[string,string][]){
+export function enter(entries:[string,string][],looks:Styles=new Map()){
  const expanded=extendTable(sheet(),entries)
- return expanded?apply([...expanded.writes],expanded.styles,{tables:expanded.tables}):apply(entries)
+ return expanded?apply([...expanded.writes],new Map([...expanded.styles,...looks]),{tables:expanded.tables}):apply(entries,looks)
+}
+/** Reads typed or pasted text, so that 50% or 28/12/2026 becomes a number with a format. */
+export function enterText(entries:[string,string][]){
+ const writes:[string,string][]=[],looks:Styles=new Map(),plain=!sheet().protection
+ for(const [id,text] of entries){
+  const {raw,format=formulaFormat(raw)}=text?readEntry(text,spanish()):{raw:''}
+  writes.push([id,raw])
+  const style=sheet().styles.get(id)
+  if(format&&plain&&!style?.format&&!style?.locked)looks.set(id,{...style,format})
+ }
+ return enter(writes,looks)
+}
+/** Applies a change that moves cells, together with the references to them on every sheet. */
+export function applyPlan(plan:Plan){
+ if(sheet().protection)return protectedNotice()
+ if(app.recording)return notice(t('Recording','Grabando'),t('Stop recording before moving, inserting or deleting cells.','Detén la grabación antes de mover, insertar o eliminar celdas.'))
+ const command:Command={active:app.active,...plan}
+ remember(command);commit(command,2)
+ return true
+}
+/** Inserts rows or columns, or deletes them when the count is negative. */
+export function resize(vertical:boolean,at:number,count:number){
+ try{applyPlan(resizePlan(app.sheets,app.active,vertical,at,count))}
+ catch(e){
+  const code=errorText(e)
+  if(code==='#SUMMARY!')modal(t('Used by a report','En uso por un informe'),t('A report, query or pivot table reads this area by its headings. Create it again after changing the columns, or delete it first.','Un informe, consulta o tabla dinámica lee esta zona por sus encabezados. Elimínalo primero o créalo de nuevo después del cambio.'))
+  else if(code==='#LOCKED!')notice(t('Locked cell','Celda bloqueada'),t('Unlock the selection in Review to continue.','Desbloquea la selección en Revisar para continuar.'))
+  else problem(e)
+ }
 }
 function notice(title:string,text:string){sync();modal(title,text);return false}
 /** Makes one undoable change to the active sheet. Returns false if a rule prevents it. */
@@ -185,17 +222,19 @@ function commit(command:Command,index:1|2){
   const style=format[index]
   if(Object.keys(style).length)sheet().styles.set(format[0],style);else sheet().styles.delete(format[0])
  }
- for(const change of command.metadata)setPart(change[0]==='iteration'?sheets[0]:sheet(),change[0],change[index])
+ for(const change of command.metadata)setPart(change[3]!==undefined?sheets[change[3]]:change[0]==='iteration'?sheets[0]:sheet(),change[0],change[index])
  for(const edit of command.renamed||[])sheets[edit[0]].grid.set(edit[1],edit[index===1?2:3])
  if(command.renamed||command.metadata.some(([k])=>['tables','merges','iteration'].includes(k))){link(sheets);discardWorker()}
  else if(command.changes.length)sendPatch(command.changes.map(c=>[c[0],c[index]]))
  if(command.formats.length&&grid().arrayState.count)grid().arrayState.dirty=true
+ for(const s of sheets)for(const id of s.grid.volatile)s.grid.invalidate(id)
+ app.clip=null
  app.revision++;app.dirty=true;queueRecovery();sync()
 }
 function step(from:Command[],to:Command[],index:1|2){
  const command=from.pop()
  if(!command)return
- if(command.renamed&&app.sheets.some((s,i)=>i!==command.active&&s.name.toUpperCase()===String(command.metadata[0][index]).toUpperCase())){
+ if(command.renamed&&command.metadata[0]?.[0]==='name'&&app.sheets.some((s,i)=>i!==command.active&&s.name.toUpperCase()===String(command.metadata[0][index]).toUpperCase())){
   from.push(command);modal(t('Name already used','Nombre en uso'),t('Rename the conflicting sheet first.','Cambia primero el nombre de la hoja en conflicto.'));return
  }
  to.push(command);app.active=command.active;commit(command,index)
@@ -220,6 +259,15 @@ function cellStats(){
   return 'Σ '+Number(sum.toPrecision(10))+'   ·   '+t('Avg ','Media ')+Number((sum/numbers.length).toPrecision(8))+'   ·   n '+numbers.length
  }catch{return ''}
 }
+/** What to show while a cell is edited: a date rather than its day number, and 50% rather than 0.5. */
+function editText(raw:string,style?:CellStyle){
+ const v=Number(raw)
+ if(!raw||!Number.isFinite(v)||v<0)return raw
+ if(style?.format==='percent')return Number((v*100).toPrecision(15))+'%'
+ const text=style?.format==='date'||style?.format==='datetime'||style?.format==='time'?display(v,style,false):raw
+ // Only if typing the same text gives the same value back.
+ return text!==raw&&Number(readEntry(text,spanish()).raw)===v?text:raw
+}
 /** Reads the active cell again after a change and redraws everything that shows it. */
 export function sync(){
  const g=grid(),cell=key(),style=sheet().styles.get(cell)
@@ -227,7 +275,7 @@ export function sync(){
  const spill=g.spills.get(cell),readOnly=!!spill&&spill.root!==cell
  const value:Value=g.cells.size>1500?screenValue(cell):g.show(cell)
  app.view={
-  cell,value,readOnly,raw:(readOnly?g.cells.get(spill.root):g.cells.get(cell))||'',
+  cell,value,readOnly,raw:readOnly?g.cells.get(spill.root)||'':editText(g.cells.get(cell)||'',style),
   locked:readOnly||!!style?.locked||protectedCell(sheet(),cell),
   choices:style?.choices||null,picked:style?.choices?String(g.show(cell)):'',
   stats:cellStats(),status:(single()?cell:anchorKey()+':'+cell)+'   ·   '+g.cells.size+t(' cells',' celdas')
@@ -266,6 +314,16 @@ export function sumSelection(){
   const text='=SUM('+range()+')'
   select(Math.min(x,a),Math.max(y,b)+1);begin(text)
  }else begin(y>1?'=SUM('+column(x)+'1:'+column(x)+(y-1)+')':'=SUM()')
+}
+/** Selects whole columns or rows, down to the last cell in use. */
+export function selectLines(vertical:boolean,from:number,to:number){
+ const [w,h]=grid().extent()
+ app.anchor=vertical?[1,from]:[from,1]
+ select(vertical?w:to,vertical?to:h,true)
+}
+export function selectAll(){
+ const [w,h]=grid().extent()
+ app.anchor=[1,1];select(w,h,true)
 }
 export function clearSelection(){apply([...area(anchorKey(),key())].map(id=>[id,'']))}
 export function selectRange(ref:string){
@@ -307,6 +365,7 @@ export function stopRecovery(){
  clearTimeout(app.recovery.timer);app.recovery.password='';app.recovery=null;emit()
 }
 function queueRecovery(){
+ touch()
  const state=app.recovery
  if(!state)return
  clearTimeout(state.timer)
@@ -331,9 +390,12 @@ async function writeRecovery(state:Recovery){
   return false
  }
 }
-export function startRecovery(password:string){
+export async function startRecovery(password:string){
  const state:Recovery={id:crypto.randomUUID(),password,serial:0}
  app.recovery=state
- return writeRecovery(state)
+ const started=await writeRecovery(state)
+ // The workbook now has a protected copy, so the readable one goes.
+ if(started)seal()
+ return started
 }
 export const locale=()=>spanish()?'es-MX':'en-US'

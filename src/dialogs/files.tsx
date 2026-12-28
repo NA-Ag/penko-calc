@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {website} from 'virtual:runtime'
-import {attempt,closeDialog,confirmReplace,dialogGuard,enter,fresh,locale,modal,openDialog,problem,reset,focusMode,sample,startRecovery,stopRecovery,sync,togglePanel,toggleLines,hidePanel,updateDialog} from '../calc/book'
+import {SavedFiles} from '../saving/SavedFiles'
+import {askReplace,attempt,closeDialog,confirmReplace,dialogGuard,enter,fresh,locale,modal,openDialog,problem,reset,focusMode,sample,startRecovery,stopRecovery,sync,togglePanel,toggleLines,hidePanel,updateDialog} from '../calc/book'
 import {app,grid,sheet} from '../calc/state'
 import {dom} from '../calc/viewport'
 import {Act,Leave,WorkbookName} from '../components/actions'
@@ -109,7 +110,7 @@ export async function openFile(file:File){
   })
   else throw Error()
   if(data.some(s=>typeof s.name!=='string'))throw Error()
-  reset(name,data);closeDialog()
+  reset(name,data,'file');closeDialog()
   if(ext!=='pcalc')openDialog({title:t('Import summary','Resumen de importación'),text:warning(),body:<>
    {ext==='xlsx'&&<Notes lines={importNotes(data)}/>}
    {sheet().chart&&<Act primary run={gallery}>{t('Chart gallery','Galería de gráficos')}</Act>}
@@ -122,7 +123,7 @@ export function previewImport(text:string,filename?:string){
   try{
    closeDialog()
    if(clipboard)enter(writes)
-   else reset(filename.replace(/\.[^.]+$/,''),[{name:t('Data','Datos'),grid:new Grid(writes)}])
+   else reset(filename.replace(/\.[^.]+$/,''),[{name:t('Data','Datos'),grid:new Grid(writes)}],'file')
   }catch(e){problem(e)}
  }}/>})
 }
@@ -136,7 +137,7 @@ function EncryptedCopy({file}:{file?:File}){
    if(file){
     const data=unpack(await unseal(new Uint8Array(await file.arrayBuffer()),password))
     if(!live())return
-    reset(file.name.replace(/\.pcalcx$/i,''),data)
+    reset(file.name.replace(/\.pcalcx$/i,''),data,'protected')
    }else{
     const blob=await seal(pack(app.sheets),password)
     if(!live())return
@@ -197,7 +198,7 @@ function RecentBooks(){
   try{
    const data=unpack(await recover(row,password))
    if(!live())return
-   closeDialog();confirmReplace(()=>reset(row.name,data))
+   closeDialog();confirmReplace(()=>reset(row.name,data,row.cipher?'protected':'file'))
   }catch{setStatus(t('Cannot open this copy. Check the file and passphrase.','No se puede abrir esta copia. Revisa el archivo y la contraseña.'))}
  }
  return <div className="recentBooks">
@@ -215,6 +216,7 @@ export function filesMenu(){
   <WorkbookName/>
   <Leave run={()=>confirmReplace(fresh)}>{t('New','Nuevo')}</Leave>
   <Leave run={chooseFile}>{t('Open','Abrir')}</Leave>
+  <SavedFiles locale={locale()} close={closeDialog} ask={askReplace}/>
   <Act run={templates}>{t('Templates','Plantillas')}</Act>
   <Act run={()=>library('book')}>{t('Workbook library','Biblioteca de libros')}</Act>
   <Act primary run={save}>{t('Save a copy','Guardar una copia')}</Act>
@@ -222,7 +224,7 @@ export function filesMenu(){
    const link=document.createElement('a');link.href='./Penko-Calc.html';link.download='Penko-Calc.html';link.click()
   }}>{t('Download offline Calc','Descargar Calc sin conexión')}</Act>}
   <Act run={()=>library('book','',true)}>{t('History','Historial')}</Act>
-  <Leave run={()=>confirmReplace(sample)}>{t('Example','Ejemplo')}</Leave>
+  <Leave run={()=>confirmReplace(()=>sample())}>{t('Example','Ejemplo')}</Leave>
   <Act run={workbookStats}>{t('Workbook statistics','Estadísticas del libro')}</Act>
   <Act run={help}>{t('Help','Ayuda')}</Act>
   <RecentBooks/>
@@ -274,7 +276,7 @@ function Library({kind,source,historyOnly}:{kind:LibraryKind;source:string;histo
   try{
    const text=await recover(row,password)
    if(!live())return
-   if(isBook){const data=unpack(text);closeDialog();confirmReplace(()=>reset(row.name,data))}
+   if(isBook){const data=unpack(text);closeDialog();confirmReplace(()=>reset(row.name,data,row.cipher?'protected':'file'))}
    else{closeDialog();hidePanel();app.script=text;togglePanel('script')}
   }catch{failed()}
  }

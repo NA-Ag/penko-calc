@@ -1,3 +1,4 @@
+import {cycleReference} from '../calc/typing'
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {attempt,closeDialog,enter,openDialog,select,switchTo,updateSheet} from '../calc/book'
 import {app,grid,key,sheet} from '../calc/state'
@@ -28,13 +29,8 @@ function FormulaEditor({id,original,draft,explain}:{id:string;original:string;dr
  }
  /** Cycles the reference at the cursor: A1, $A$1, A$1, $A1. */
  function cycle(){
-  const editor=ref.current!,caret=editor.selectionStart
-  for(const m of editor.value.matchAll(/"(?:""|[^"])*"|'(?:''|[^'])*'!|\[[^\]]*\]|(?<![\w.])(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)(?![\w(!])/g)){
-   if(!m[2]||caret<m.index||caret>m.index+m[0].length)continue
-   const [,col,x,row,y]=m
-   editor.setRangeText(!col&&!row?'$'+x+'$'+y:col&&row?x+'$'+y:row?'$'+x+y:x+y,m.index,m.index+m[0].length,'end')
-   read();editor.focus();return
-  }
+  const editor=ref.current!
+  if(cycleReference(editor)){read();editor.focus();return}
   setOutcome({error:t('Place the cursor on a cell reference.','Coloca el cursor en una referencia de celda.')})
  }
  function evaluate(save:boolean){
@@ -80,12 +76,12 @@ export function formulaDialog(explain=false,draft?:string){
 }
 
 const families=():[string,string][]=>[
- [t('Totals and statistics','Totales y estadísticas'),'SUM AVERAGE MIN MAX COUNT COUNTA MEDIAN SUMSQ COUNTIF COUNTIFS SUMIF SUMIFS MINIFS MAXIFS AVERAGEIF AVERAGEIFS COUNTBLANK LARGE SMALL RANK STDEV STDEVP VAR VARP PERCENTILE CORREL NORMDIST NORMSDIST SUMPRODUCT'],
- [t('Text and cleaning','Texto y limpieza'),'LEN LOWER UPPER TRIM LEFT RIGHT MID CONCAT CONCATENATE EXACT VALUE TEXTJOIN CLEAN PROPER FIND SUBSTITUTE REPLACE REPT UNICHAR UNICODE'],
- [t('Lookups and arrays','Búsquedas y matrices'),'INDEX MATCH VLOOKUP HLOOKUP XMATCH XLOOKUP ROWS COLUMNS SEQUENCE TRANSPOSE SORT UNIQUE FILTER'],
- [t('Logic and errors','Lógica y errores'),'IF TRUE FALSE AND OR NOT NA ISNUMBER ISTEXT IFERROR IFNA ISERROR ISERR ISNA ISEVEN ISODD'],
- [t('Dates and time','Fechas y horas'),'DATE YEAR MONTH DAY EDATE EOMONTH DAYS WEEKDAY TIME HOUR MINUTE SECOND'],
- [t('Finance','Finanzas'),'PV FV PMT NPV EFFECT NOMINAL SYD IPMT PPMT XNPV NPER SLN'],
+ [t('Totals and statistics','Totales y estadísticas'),'SUM AVERAGE MIN MAX COUNT COUNTA MEDIAN SUMSQ SUBTOTAL MODE QUARTILE SLOPE INTERCEPT RSQ FORECAST AVERAGEA COUNTUNIQUE GEOMEAN COUNTIF COUNTIFS SUMIF SUMIFS MINIFS MAXIFS AVERAGEIF AVERAGEIFS COUNTBLANK LARGE SMALL RANK STDEV STDEVP VAR VARP PERCENTILE CORREL NORMDIST NORMSDIST SUMPRODUCT'],
+ [t('Text and cleaning','Texto y limpieza'),'LEN LOWER UPPER TRIM LEFT RIGHT MID CONCAT CONCATENATE EXACT VALUE TEXTJOIN CLEAN PROPER FIND SUBSTITUTE REPLACE REPT UNICHAR UNICODE TEXT SEARCH TEXTBEFORE TEXTAFTER CHAR CODE'],
+ [t('Lookups and arrays','Búsquedas y matrices'),'INDEX MATCH VLOOKUP HLOOKUP XMATCH XLOOKUP ROWS COLUMNS INDIRECT OFFSET CHOOSE SEQUENCE TRANSPOSE SORT UNIQUE FILTER'],
+ [t('Logic and errors','Lógica y errores'),'IF IFS SWITCH XOR ISBLANK ISLOGICAL ISFORMULA TRUE FALSE AND OR NOT NA ISNUMBER ISTEXT IFERROR IFNA ISERROR ISERR ISNA ISEVEN ISODD'],
+ [t('Dates and time','Fechas y horas'),'TODAY NOW DATE YEAR MONTH DAY EDATE EOMONTH DAYS WEEKDAY TIME HOUR MINUTE SECOND DATEVALUE TIMEVALUE DATEDIF NETWORKDAYS WORKDAY WEEKNUM ISOWEEKNUM'],
+ [t('Finance','Finanzas'),'PV FV PMT NPV EFFECT NOMINAL SYD IPMT PPMT XNPV NPER SLN IRR XIRR RATE DB DDB'],
  [t('Math','Matemáticas'),'']
 ]
 const functionName=(example:string)=>example.split('(')[0]

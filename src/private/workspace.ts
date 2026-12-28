@@ -1,3 +1,4 @@
+import {seal} from '../saving/autosave'
 import {useSyncExternalStore} from 'react'
 
 // Per-document encrypted recovery. No document names or keys in the index.
@@ -77,6 +78,7 @@ export function reset(){
  active=null;vault.set({badge:'none',active:null})
 }
 function activate(session:Session){
+ seal()
  active=session;hooks.started();last=Date.now()
  vault.set({badge:'ok',active:session.id})
 }

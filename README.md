@@ -7,8 +7,10 @@ Open it at [calc.penkosoftware.org](https://calc.penkosoftware.org/).
 ## Features
 
 - **Private by design**: no accounts, no tracking and no uploads. Your workbooks stay on your computer.
+- **Saved as you work**: your workbook is still there after a refresh, with a list of files and a Trash.
 - **Works offline**: the whole app is one HTML file you can keep and open from disk.
-- **137 functions**: a searchable catalogue with an example you can try for each one, including `XLOOKUP`, `SUMIF`, `FILTER`, `SORT`, `UNIQUE`, `PMT` and `XNPV`.
+- **182 functions**: a searchable catalogue with an example you can try for each one, including `XLOOKUP`, `SUMIFS`, `IFS`, `TEXT`, `TODAY`, `FILTER`, `SORT`, `UNIQUE`, `PMT` and `XIRR`.
+- **The editing you know**: copy, cut and paste with formulas and formats, drag to continue a series, insert and delete rows and columns, borders and wrapped text.
 - **Formula help**: an editor that previews a formula before you apply it, a step-by-step explanation, a dependency map and a check for broken patterns.
 - **Charts**: bars, lines, areas, dots and scatter with a trend line. Up to 12 on each sheet, pinned over the grid if you like, and saved as PNG.
 - **Interactive reports**: dashboards with cards, charts, filters and notes, ready to present or print.
@@ -29,17 +31,32 @@ Open it at [calc.penkosoftware.org](https://calc.penkosoftware.org/).
 3. Use the right rail for formatting, charts, layout, formulas and data.
 4. Choose **Save**, then **Penko Calc · .pcalc**. This is your master copy, so keep it safe.
 
-Formulas use English function names, decimal points and commas, such as `=IF(B2>5,"Yes","No")`. Write `Budget!A1` to read another sheet.
+Type amounts, percentages, dates and times as you normally write them, such as `$1,200.50`, `50%`, `28 Dec 2026` or `14:30`. Start with `'` to keep something as plain text. Numeric dates are read month first in English and day first in Spanish.
+
+While you type a formula, click or drag over cells to add them, and press Tab to accept a suggested function. Drag the small square at the corner of a selection to continue 1, 2, 3, Monday, Tuesday or a formula.
+
+Right-click the sheet to paste values only or to insert and delete rows and columns. Formulas, charts and named tables follow the cells they use. Click a row number or a column letter to select the whole line.
+
+Formulas use English function names, decimal points and commas, such as `=IF(B2>5,"Yes","No")`. Write `Budget!A1` to read another sheet and `B:B` for a whole column.
 
 ### Find any tool
 
-Press **Ctrl+K** and type part of a name, such as *pivot* or *freeze*.
+Press **Ctrl+K** and type part of a name, such as *pivot* or *freeze*. On a Mac, use Cmd instead of Ctrl.
 
 | Keys | What they do |
 |---|---|
 | F2 | Edit the cell |
-| F4 | Change `A1` to `$A$1` in the formula editor |
+| F4 | Change `A1` to `$A$1` while typing a formula |
 | Shift + arrows | Select a range |
+| Ctrl + arrows | Jump to the edge of the data |
+| Ctrl+Home, Ctrl+End | First cell, last cell in use |
+| Ctrl+A | Select everything in use |
+| Ctrl+Space, Shift+Space | Select the column, the row |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
+| Ctrl+Shift+V | Paste values only, or choose how to read text from another app |
+| Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline |
+| Ctrl+; | Today's date |
+| Alt+= | Add up the numbers above |
 | Ctrl+D, Ctrl+R | Fill down, fill right |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+F | Find and replace |
@@ -81,6 +98,17 @@ END
 - **Private workspace**: choose **Library → Private workspace**. It keeps an encrypted recovery copy in this browser and locks the screen after five idle minutes.
 
 A lost password cannot be recovered. **Protect sheet** in **Review** only prevents accidental edits, and anyone can turn it off.
+
+### Saved as you work
+
+Your workbook is saved in this browser as you edit, and the bar at the bottom shows **Saved in this browser**. It opens again after you refresh or close the page. Dark mode, the language and other display choices are remembered too.
+
+- **My files**, inside **Files**, lists your work. The ✕ button moves a file to **Trash**, where you can restore it or delete it for good.
+- If you edit the same file in two tabs, the later edit becomes a separate copy, so neither one is lost.
+- **Undo** and **Redo** still work after a refresh. The latest steps are stored with the file and deleted with it.
+- Workbooks opened from a password-protected file, workbooks with encrypted recovery and private workspaces are not kept this way.
+- On a shared computer, move your files to **Trash** and delete them there when you finish.
+- Clearing the site's data removes these files, and some browsers do it after a long time without a visit. Download a copy of anything important.
 
 ## Files
 

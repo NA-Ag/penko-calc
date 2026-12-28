@@ -1,3 +1,4 @@
+import {preference} from '../saving/preferences'
 import {useSyncExternalStore,type ReactNode} from 'react'
 import {area,column,type Grid} from '../core/engine'
 import type {CellStyle,Sheet,Value} from '../core/types'
@@ -8,7 +9,8 @@ export interface Command{
  active:number
  changes:[id:string,before:string,after:string][]
  formats:[id:string,before:CellStyle,after:CellStyle][]
- metadata:[key:keyof Sheet,before:unknown,after:unknown][]
+ /** The last item is the sheet, when it is not the one above. */
+ metadata:[key:keyof Sheet,before:unknown,after:unknown,sheet?:number][]
  renamed?:[sheet:number,id:string,before:string,after:string][]
 }
 export interface DialogAction{label:string;run:()=>void;primary?:boolean}
@@ -34,7 +36,7 @@ export const app={
  sheets:[] as Sheet[],active:0,title:'',dirty:false,
  script:null as string|null,
  undo:[] as Command[],redo:[] as Command[],
- x:1,y:1,anchor:[1,1] as [number,number],left:0,topRow:0,zoom:1,dragging:false,
+ x:1,y:1,anchor:[1,1] as [number,number],left:0,topRow:0,zoom:preference('zoom',1),dragging:false,
  /** Goes up with every change to the workbook. */
  revision:0,
  /** Goes up whenever the active cell or its contents are read again. */
@@ -43,10 +45,16 @@ export const app={
  /** What the function list of the Formulas panel starts with. */
  functionFilter:'',
  recording:false,recorded:[] as string[],recovery:null as Recovery|null,
- dark:false,lines:true,focus:false,leftClosed:false,rightClosed:false,
+ dark:preference('dark',false),lines:preference('lines',true),focus:false,leftClosed:false,rightClosed:false,
  dialog:null as DialogSpec|null,dialogId:0,
  editing:null as {left:number;top:number;width:number;height:number}|null,
  paper:null as ReactNode,
+ /** The cells copied or cut last, outlined until they are pasted or something else changes. */
+ clip:null as {sheet:number;area:[number,number,number,number];cut:boolean;text:string;cells:string[][];shown:string[][];styles:CellStyle[][]}|null,
+ /** Functions offered while a formula is typed. */
+ hints:null as {list:{name:string;example:string}[];at:number;length:number;left:number;top:number}|null,
+ /** The cells a formula being typed points at. */
+ pointed:null as [number,number,number,number]|null,
  view:{cell:'A1',value:'',raw:'',readOnly:false,locked:false,choices:null,picked:'',stats:'',status:''} as CellView
 }
 let version=0

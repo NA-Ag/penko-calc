@@ -72,12 +72,17 @@ export function tableMap(grid:Grid,range:string){
 /** Moves the relative references of a formula, as copying it to another cell does. */
 export function shift(raw:string,dx:number,dy:number){
  if(!raw.startsWith('='))return raw
- return raw.replace(/\[[^\]]+\]|"(?:""|[^"])*"|'(?:''|[^'])*'!|\b[A-Za-z_]\w*!|(?<![\w.])(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)(?![\w(])/g,(all:string,c:string,col:string|undefined,r:string,row:string)=>{
-  if(!col)return all
-  const [x,y]=point(col.toUpperCase()+row)
-  const a=x+(c?0:dx),b=y+(r?0:dy)
-  if(a<1||a>16384||b<1||b>1048576)fail('#REF!')
-  return c+column(a)+r+b
+ const move=(fixed:string|undefined,n:number,by:number,limit:number)=>{
+  const v=fixed?n:n+by
+  if(v<1||v>limit)fail('#REF!')
+  return v
+ }
+ return raw.replace(/\[[^\]]+\]|"(?:""|[^"])*"|'(?:''|[^'])*'!|\b[A-Za-z_]\w*!|(?<![\w.$:])(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![\w(!.:])|(?<![\w.$:])(\$?)([1-9]\d*):(\$?)([1-9]\d*)(?![\w(!.:])|(?<![\w.])(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)(?![\w(])/g,(all:string,...m:(string|undefined)[])=>{
+  if(m[1])return m[0]+column(move(m[0],point(m[1].toUpperCase()+1)[0],dx,16384))+':'+m[2]+column(move(m[2],point(m[3]!.toUpperCase()+1)[0],dx,16384))
+  if(m[5])return m[4]!+move(m[4],+m[5],dy,1048576)+':'+m[6]+move(m[6],+m[7]!,dy,1048576)
+  if(!m[9])return all
+  const [x,y]=point(m[9].toUpperCase()+m[11])
+  return m[8]+column(move(m[8],x,dx,16384))+m[10]+move(m[10],y,dy,1048576)
  })
 }
 export interface Options{

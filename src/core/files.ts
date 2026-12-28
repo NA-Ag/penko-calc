@@ -1,6 +1,8 @@
 import {readCharts,writeCharts,type ReadPart} from './charts'
 import {shift,limits} from './language'
 import {Grid,column,point,literal,resolveTables,area,link,indexMerges} from './engine'
+import {volatile} from './more'
+import {readDate,readTime} from './dates'
 import {errorText,isNumber,type CellStyle,type GridSheet,type ImportInfo,type NumberFormat,type SheetInput,type Sizes,type Styles,type Tables,type Value,type Visual} from './types'
 
 const truthy=(v:string|null|undefined)=>v==='1'||v==='true'
@@ -86,6 +88,38 @@ export function inputValue(s:string,mode:InputMode='smart'){
  if(mode!=='number'&&(/^[+-]?0\d/.test(s)||/^\+\d/.test(s)||/^\d+[eE][+-]?\d+$/.test(s)||/^[+-]?[\d.]+$/.test(s)&&s.replace(/\D/g,'').length>15))return "'"+s
  return s
 }
+/**
+ * Reads what somebody types or pastes as a spreadsheet does: 50%, $1,200.50, 1,200, dates and times
+ * become numbers with a format.
+ */
+export function readEntry(text:string,dayFirst:boolean):{raw:string;format?:NumberFormat}{
+ if(text.startsWith('=')||text.startsWith("'"))return {raw:text}
+ const s=text.trim()
+ if(s.length<=40){
+  const m=/^([-(])?\s*([$€£])?\s*([-+])?(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?\s*([$€£%])?\)?$/.exec(s)
+  const paired=s.startsWith('(')===s.endsWith(')')
+  if(m&&paired&&(m[4]||m[5])&&!(m[2]&&m[6])&&(m[2]||m[6]||m[4]?.includes(',')||m[1]==='(')){
+   const digits=(m[4]||'0').replaceAll(',','')+(m[5]||'')
+   if(digits.replace(/\D/g,'').length<=15){
+    const value=Number(digits)*((m[1]?-1:1)*(m[3]==='-'?-1:1)),sign=m[2]||m[6]
+    if(sign==='%')return {raw:String(Number((value/100).toPrecision(15))),format:'percent'}
+    return {raw:String(value),format:sign==='€'?'euro':sign==='£'?'sterling':sign?'currency':m[5]?'decimal':'integer'}
+   }
+  }
+  const date=readDate(s,dayFirst)
+  if(date!==null)return {raw:String(date),format:'date'}
+  const time=readTime(s)
+  if(time!==null)return {raw:String(time),format:'time'}
+  const both=/^(\S+(?:\s\S+){0,2}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?)$/i.exec(s)
+  if(both){
+   const d=readDate(both[1],dayFirst),t=readTime(both[2])
+   if(d!==null&&t!==null)return {raw:String(d+t),format:'datetime'}
+  }
+ }
+ return {raw:inputValue(text,'formula')}
+}
+/** The format a new formula should have when its result is a date. */
+export const formulaFormat=(raw:string):NumberFormat|undefined=>/^=\s*(TODAY|DATE|EDATE|EOMONTH|WORKDAY|DATEVALUE)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*(?:[-+]\s*\d+)?$/i.test(raw)?'date':/^=\s*NOW\s*\(\s*\)$/i.test(raw)?'datetime':/^=\s*TIME(VALUE)?\s*\([^()]*\)$/i.test(raw)?'time':undefined
 /** Splits CSV or similar text into rows. The separator is detected when it is not given. */
 export function separate(text:string,separator?:string):string[][]{
  text=text.replace(/^\uFEFF/,'')
@@ -207,7 +241,7 @@ function cachedFormula(grid:Grid,key:string,formula:string){
  }catch(e){
   if(errorCode.test(errorText(e))){type=' t="e"';cache=errorText(e)}
  }
- formula=formula.replace(/"(?:""|[^"])*"|\b(?:XLOOKUP|XMATCH|IFNA|MAXIFS|MINIFS|UNICHAR|UNICODE|TEXTJOIN|CONCAT)(?=\s*\()/gi,v=>v.startsWith('"')?v:'_xlfn.'+v.toUpperCase())
+ formula=formula.replace(/"(?:""|[^"])*"|\b(?:XLOOKUP|XMATCH|IFNA|IFS|SWITCH|XOR|TEXTBEFORE|TEXTAFTER|ISFORMULA|MAXIFS|MINIFS|UNICHAR|UNICODE|TEXTJOIN|CONCAT|[A-Z]+\.[A-Z]+)(?=\s*\()/gi,v=>v.startsWith('"')?v:'_xlfn.'+v.toUpperCase())
  return (type.trim()||'t="n"')+'><f>'+esc(formula)+'</f>'+(cache!==''||type?'<v>'+cache+'</v>':'')
 }
 /** Writes an Excel workbook. */
@@ -355,7 +389,8 @@ export async function readOffice(bytes:Uint8Array<ArrayBuffer>,ods=false,progres
     if(errorCode.test(v))raw='='+v
     else{raw=safe(v);info.unknownErrors++}
    }
-   if(formula){
+   // Today's date and random numbers are never the same as when the file was saved.
+   if(formula&&!volatile.test(formula)){
     if(checks.length>=200||!v&&type!=='str'||type!==null&&!['n','str','b','e'].includes(type))info.unchecked++
     else checks.push({grid,key,info,type,saved:type==='b'?truthy(v):type==='str'||type==='e'?v:Number(v)+(oldDates&&style?.format==='date'?1462:0)})
    }
@@ -458,7 +493,7 @@ export async function readOffice(bytes:Uint8Array<ArrayBuffer>,ods=false,progres
  return sheets
 }
 
-const formats={integer:1,decimal:2,percent:10,date:14,currency:164,euro:165,sterling:166}
+const formats={integer:1,decimal:2,percent:10,date:14,datetime:22,time:20,currency:164,euro:165,sterling:166}
 const colorHex=(v:string)=>'FF'+v.slice(1).toUpperCase()
 function styleIndex(sheets:SheetInput[]){
  const list:CellStyle[]=[{}],ids=new Map([['{}',0]])
@@ -472,8 +507,10 @@ function styleIndex(sheets:SheetInput[]){
  const tag=(key:string,items:string[])=>`<${key} count="${items.length}">${items.join('')}</${key}>`
  const fonts=tag('fonts',list.map(f=>'<font>'+(f.bold?'<b/>':'')+(f.italic?'<i/>':'')+(f.underline?'<u/>':'')+`<sz val="${f.size||11}"/>`+(f.color?`<color rgb="${colorHex(f.color)}"/>`:'')+'<name val="Arial"/></font>'))
  const fills=tag('fills',['<fill><patternFill patternType="none"/></fill>','<fill><patternFill patternType="gray125"/></fill>',...list.slice(1).map(f=>f.bg?`<fill><patternFill patternType="solid"><fgColor rgb="${colorHex(f.bg)}"/><bgColor indexed="64"/></patternFill></fill>`:'<fill><patternFill patternType="none"/></fill>')])
- const xfs=tag('cellXfs',list.map((f,i)=>`<xf xfId="0" fontId="${i}" fillId="${i&&i+1}" borderId="0" numFmtId="${(f.format&&formats[f.format])||0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="${f.align||'general'}"/></xf>`))
- const xml=`<styleSheet xmlns="${m}"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="&quot;€&quot;#,##0.00"/><numFmt numFmtId="166" formatCode="&quot;£&quot;#,##0.00"/></numFmts>${fonts}${fills}<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>${xfs}<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="3"><dxf><fill><patternFill><bgColor rgb="FFFFDFB3"/></patternFill></fill></dxf><dxf><fill><patternFill><bgColor rgb="FFC3E7FB"/></patternFill></fill></dxf><dxf><fill><patternFill><bgColor rgb="FFFFE2DF"/></patternFill></fill></dxf></dxfs></styleSheet>`
+ const sides:[string,string][]=[['left','l'],['right','r'],['top','t'],['bottom','b']]
+ const borders=tag('borders',list.map(f=>'<border>'+sides.map(([name,side])=>f.border?.includes(side)?`<${name} style="thin"><color auto="1"/></${name}>`:`<${name}/>`).join('')+'<diagonal/></border>'))
+ const xfs=tag('cellXfs',list.map((f,i)=>`<xf xfId="0" fontId="${i}" fillId="${i&&i+1}" borderId="${i}" numFmtId="${(f.format&&formats[f.format])||0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${f.align||'general'}"${f.wrap?' wrapText="1"':''}/></xf>`))
+ const xml=`<styleSheet xmlns="${m}"><numFmts count="3"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="&quot;€&quot;#,##0.00"/><numFmt numFmtId="166" formatCode="&quot;£&quot;#,##0.00"/></numFmts>${fonts}${fills}${borders}<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>${xfs}<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="3"><dxf><fill><patternFill><bgColor rgb="FFFFDFB3"/></patternFill></fill></dxf><dxf><fill><patternFill><bgColor rgb="FFC3E7FB"/></patternFill></fill></dxf><dxf><fill><patternFill><bgColor rgb="FFFFE2DF"/></patternFill></fill></dxf></dxfs></styleSheet>`
  return {xml,id}
 }
 function readStyles(doc:Document|null):CellStyle[]{
@@ -482,11 +519,11 @@ function readStyles(doc:Document|null):CellStyle[]{
   const rgb=node?.getAttribute('rgb')?.slice(-6)??''
   return /^[a-f0-9]{6}$/i.test(rgb)?'#'+rgb.toLowerCase():null
  }
- const fonts=all(doc,'font'),fills=all(doc,'fill')
- const formatsById:Record<string,NumberFormat>={1:'integer',2:'decimal',3:'integer',4:'decimal',9:'percent',10:'percent',14:'date',15:'date',16:'date',17:'date'}
+ const fonts=all(doc,'font'),fills=all(doc,'fill'),lines=all(doc,'border')
+ const formatsById:Record<string,NumberFormat>={1:'integer',2:'decimal',3:'integer',4:'decimal',9:'percent',10:'percent',14:'date',15:'date',16:'date',17:'date',18:'time',19:'time',20:'time',21:'time',22:'datetime',37:'integer',38:'integer',39:'decimal',40:'decimal',44:'currency',45:'time',46:'time',47:'time'}
  for(const fmt of all(doc,'numFmt')){
-  const code=fmt.getAttribute('formatCode')||''
-  const f=/[%]/.test(code)?'percent':/[ymd]{2}/i.test(code)?'date':code.includes('€')?'euro':code.includes('£')?'sterling':code.replace(/\[\$/g,'').includes('$')?'currency':null
+  const code=fmt.getAttribute('formatCode')||'',plain=code.replace(/"[^"]*"|\\.|\[[^\]]*\]|general|red|_./gi,'')
+  const f=/[%]/.test(code)?'percent':/[yd]|m{3}/i.test(plain)?/h/i.test(plain)?'datetime':'date':/h|s/i.test(plain)?'time':code.includes('€')?'euro':code.includes('£')?'sterling':code.replace(/\[\$-/g,'').includes('$')?'currency':/0\.0/.test(plain)?'decimal':/#,##0/.test(plain)?'integer':null
   if(f)formatsById[fmt.getAttribute('numFmtId')??'']=f
  }
  return [...(all(doc,'cellXfs')[0]?.children||[])].map(xf=>{
@@ -495,7 +532,7 @@ function readStyles(doc:Document|null):CellStyle[]{
    const fg=color(all(font,'color')[0])
    if(fg)fmt.color=fg
    const size=Number(all(font,'sz')[0]?.getAttribute('val'))
-   if(Number(xf.getAttribute('fontId'))&&[11,12,14,16,18,20].includes(size))fmt.size=size
+   if(Number(xf.getAttribute('fontId'))&&[9,10,11,12,14,16,18,20,24,28,36].includes(size))fmt.size=size
    for(const [name,prop] of [['b','bold'],['i','italic'],['u','underline']] as const){
     const tag=all(font,name)[0]
     if(tag&&!['false','0','none'].includes(tag.getAttribute('val')??''))fmt[prop]=true
@@ -504,6 +541,10 @@ function readStyles(doc:Document|null):CellStyle[]{
   if(fill){
    const bg=color(all(fill,'fgColor')[0]);if(bg)fmt.bg=bg
   }
+  const edge=lines[Number(xf.getAttribute('borderId'))]
+  const drawn=edge?(['top','right','bottom','left'] as const).filter(side=>![null,'none'].includes(all(edge,side)[0]?.getAttribute('style')??null)).map(side=>side[0]).join(''):''
+  if(drawn)fmt.border=drawn
+  if(truthy(all(xf,'alignment')[0]?.getAttribute('wrapText')))fmt.wrap=true
   const align=all(xf,'alignment')[0]?.getAttribute('horizontal')
   if(align==='left'||align==='right'||align==='center')fmt.align=align
   const format=formatsById[xf.getAttribute('numFmtId')??'']

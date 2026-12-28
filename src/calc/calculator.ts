@@ -1,5 +1,5 @@
 import {spawn} from 'virtual:runtime'
-import type {Grid} from '../core/engine'
+import {isRandom,type Grid} from '../core/engine'
 import type {Value} from '../core/types'
 import type {CalculateReply,CalculateRequest} from '../calculate'
 import {app,grid} from './state'
@@ -25,7 +25,7 @@ export const sendPatch=(patch:[string,string][])=>post({active:app.active,patch}
 /** The value to paint, or … while it is being calculated. */
 export function screenValue(id:string):Value{
  const g=grid(),value=g.cells.get(id)
- if(!value?.startsWith('=')||g.cache.has(id)||!window.Worker||failed||g.arrayState.count)return g.show(id)
+ if(!value?.startsWith('=')||g.cache.has(id)||!window.Worker||failed||g.arrayState.count||app.sheets.some(s=>s.grid.volatile.size&&isRandom(s.grid)))return g.show(id)
  if(known!==app.revision){
   known=app.revision;painted.clear();queued.clear();pending.clear()
  }

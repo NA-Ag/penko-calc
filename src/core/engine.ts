@@ -1,3 +1,4 @@
+import {extra,extraFunction,plainNames,random,volatile} from './more'
 import {errorCode,errorText,fail,isNumber,type GridSheet,type Rows,type Tables,type Value} from './types'
 
 /** A formula gives one value, or several rows when it fills neighbouring cells. */
@@ -44,17 +45,40 @@ export function literal(s:string):string|number{
  return s.startsWith("'")?s.slice(1):number.test(s)&&Number.isFinite(+s)?+s:s
 }
 const power:Record<string,number>={'=':1,'<>':1,'>':1,'<':1,'>=':1,'<=':1,'&':2,'+':3,'-':3,'*':4,'/':4,'^':5}
+const cellName=/^(?:.+!)?[A-Z]{1,3}\d+$/
 function reference(token:string){
  const end=token.lastIndexOf('!')+1
  return (token.slice(0,end)+token.slice(end).replaceAll('$','')).toUpperCase()
 }
 /** Reads and calculates one formula. Cells, names and custom functions come from the caller. */
-export function expression(input:string,get:Read=()=>'',vars:Vars=new Map(),step=()=>{},call:Call|null=null,empty:((ref:string)=>boolean|undefined)|null=null,trace:((text:string,v:Result)=>void)|null=null):Result{
+export function expression(input:string,get:Read=()=>'',vars:Vars=new Map(),step=()=>{},call:Call|null=null,empty:((ref:string)=>boolean|undefined)|null=null,trace:((text:string,v:Result)=>void)|null=null,source:((ref:string)=>string)|null=null):Result{
+ input=plainNames(input)
  const tok:string[]=input.match(/#(?:N\/A|DIV\/0!|VALUE!|REF!|NAME\?|NUM!|NULL!|SPILL!|CALC!)|(?:'(?:''|[^'])*'|[\p{L}_][\p{L}\p{N}_.]*)!\$?[a-z]+\$?\d+|"(?:[^"]|"")*"|\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|\$?[a-z_]+\$?\d*|<>|<=|>=|\S/giu)||[]
  if(tok.length>2048)fail('#LIMIT!')
  let pos=0
  const peek=()=>tok[pos], take=()=>tok[pos++]
  const expect=(t:string)=>take()===t||fail('#ERROR!')
+ /** Reads the arguments of INDIRECT or OFFSET: first cell, last cell and sheet. */
+ function dynamic(name:string,run:boolean):[string,string,string]|null{
+  if(name==='INDIRECT'){
+   const text=read(0,run);expect(')')
+   if(!run)return null
+   const ref=reference(String(text)),cut=ref.lastIndexOf('!')+1,[a,b=a]=ref.slice(cut).split(':')
+   point(a);point(b)
+   return [a,b,ref.slice(0,cut)]
+  }
+  const first=reference(take()||''),cut=first.lastIndexOf('!')+1,a=first.slice(cut)
+  let b=a
+  if(peek()===':'){take();b=reference(take()||'')}
+  const parts:(number|undefined)[]=[]
+  while(peek()===','){take();const value=peek()===','||peek()===')'?undefined:read(0,run);parts.push(value===undefined||!run?undefined:Math.trunc(numeric(value)))}
+  expect(')')
+  if(!run)return null
+  const [l,t]=point(a),[r,bottom]=point(b),[down=0,right=0,height=bottom-t+1,width=r-l+1]=parts
+  const x=l+right,y=t+down
+  if(parts.length<2||height<1||width<1||x<1||y<1||x+width-1>cols||y+height-1>rows)fail('#REF!')
+  return [column(x)+y,column(x+width-1)+(y+height-1),first.slice(0,cut)]
+ }
  function read(min=0,run=true):Result{
   step()
   const begin=pos,token=take()||'',key=reference(token)
@@ -97,18 +121,69 @@ export function expression(input:string,get:Read=()=>'',vars:Vars=new Map(),step
     let b:Result=false
     if(peek()===','){take();b=peek()===')'?0:read(0,run&&!test)}
     expect(')');v=test?a:b
+   }else if(key==='IFS'){
+    let found=false
+    for(;;){
+     const test=read(0,run&&!found);expect(',')
+     const value=read(0,run&&!found&&!!test)
+     if(!found&&test){found=true;v=value}
+     if(peek()!==',')break
+     take()
+    }
+    expect(')')
+    if(run&&!found)fail('#N/A')
+   }else if(key==='CHOOSE'){
+    const place=run?Math.trunc(numeric(read(0,run))):(read(0,run),0)
+    let i=0
+    while(peek()===','){take();const value=read(0,run&&++i===place);if(run&&i===place)v=value}
+    expect(')')
+    if(run&&(place<1||place>i))fail('#VALUE!')
+   }else if(key==='SWITCH'){
+    const target=read(0,run);let found=false
+    while(peek()===','){
+     take()
+     const choice=read(0,run&&!found)
+     if(peek()!==','){if(run&&!found){v=choice;found=true}break}
+     take()
+     const chosen=run&&!found&&(typeof choice==='string'&&typeof target==='string'?choice.toLowerCase()===target.toLowerCase():choice===target)
+     const value=read(0,chosen)
+     if(chosen){v=value;found=true}
+    }
+    expect(')')
+    if(run&&!found)fail('#N/A')
+   }else if((key==='ISBLANK'||key==='ISFORMULA')&&cellName.test(reference(peek()||''))&&tok[pos+1]===')'){
+    const ref=reference(take());take()
+    if(run){const value=get(ref);v=key==='ISBLANK'?value===''&&(empty?.(ref)??true):!!source?.(ref).startsWith('=')}
+   }else if(key==='ISBLANK'||key==='ISFORMULA'){read(0,run);expect(')');v=false}
+   else if(key==='INDIRECT'||key==='OFFSET'){
+    const ref=dynamic(key,run)
+    if(run){
+     if(ref![0]!==ref![1])fail('#VALUE!')
+     v=get(ref![2]+ref![0]);blank=v===''&&!!empty?.(ref![2]+ref![0])
+     if(blank&&pos===tok.length)v=0
+    }
    }else{
     const args:Value[]=[],groups:Group[]=[]
     while(peek()!==')'){
      const start=args.length;let width=1
-     if(tok[pos+1]===':'){
-      const a=reference(take());take()
-      const b=(take()||'').replaceAll('$','').toUpperCase()
+     const moving=/^(?:INDIRECT|OFFSET)$/i.test(peek()||'')&&tok[pos+1]==='('?pos:-1
+     let made:[string,string,string]|null=null
+     if(moving>=0){
+      const name=take().toUpperCase();take();made=dynamic(name,run)
+      // Followed by more of a calculation, it is an ordinary value.
+      if(peek()!==','&&peek()!==')'){pos=moving;made=null;args.push(read(0,run) as Value);groups.push(Object.assign(args.slice(start),{width}));if(peek()!==')')expect(',');continue}
+     }
+     if(moving>=0||tok[pos+1]===':'){
+      let a='',b=''
+      if(moving<0){a=reference(take());take();b=(take()||'').replaceAll('$','').toUpperCase()}
+      else if(made){a=made[2]+made[0];b=made[1]}
       const split=a.lastIndexOf('!')+1
       if(run)width=Math.abs(point(a.slice(split))[0]-point(b)[0])+1
       if(run)for(const id of area(a.slice(split),b)){
        step()
        const target=a.slice(0,split)+id,offset=args.length-start
+       // Subtotals inside the range are left out, so that a grand total counts each amount once.
+       if(key==='SUBTOTAL'&&/^=\s*SUBTOTAL\s*\(/i.test(source?.(target)||'')){args.push('');continue}
        // A lookup depends on its key column/row and the chosen result only.
        const lazy=groups.length===1&&(key==='VLOOKUP'&&offset%width!==0||key==='HLOOKUP'&&offset>=width)||groups.length===2&&key==='XLOOKUP'
        args.push(lazy?later(()=>get(target)):get(target))
@@ -275,6 +350,27 @@ function arrayOutput(key:string,groups:Group[]):Rows{
  const kept=data.filter((_,i)=>!!b[i])
  return kept.length?kept:c?[[c[0]]]:fail('#CALC!')
 }
+/**
+ * Turns whole columns and rows, such as B:B or 2:4, into the part of the sheet in use. The caller
+ * notes each one, because a later entry anywhere along it changes the result.
+ */
+export function resolveStripes(formula:string,extent:(sheet:string,stripe:string)=>[number,number]){
+ if(!formula.includes(':'))return formula
+ return formula.replace(/"(?:""|[^"])*"|((?:'(?:''|[^'])*'|[\p{L}_][\p{L}\p{N}_.]*)!)?(?<![\w.$:])(?:\$?([a-z]{1,3}):\$?([a-z]{1,3})|\$?([1-9]\d*):\$?([1-9]\d*))(?![\w(!.:])/giu,(full:string,sheet:string|undefined,a:string|undefined,b:string|undefined,from:string|undefined,to:string|undefined)=>{
+  if(!a&&!from)return full
+  if(a){
+   const [first,last]=[point(a.toUpperCase()+1)[0],point(b!.toUpperCase()+1)[0]].sort((x,y)=>x-y)
+   let end=1
+   for(let i=first;i<=last;i++)end=Math.max(end,extent(sheet||'',column(i))[1])
+   return (sheet||'')+column(first)+1+':'+column(last)+end
+  }
+  const [first,last]=[+from!,+to!].sort((x,y)=>x-y)
+  if(last>rows)fail('#REF!')
+  let end=1
+  for(let i=first;i<=last;i++)end=Math.max(end,extent(sheet||'',String(i))[0])
+  return (sheet||'')+'A'+first+':'+column(end)+last
+ })
+}
 // Spill values never enter the user's cell map. Re-evaluate chained arrays until stable.
 function reflow(state:ArrayState){
  if(!state.dirty||state.busy)return
@@ -367,6 +463,12 @@ export class Grid{
  cache=new Map<string,Value>()
  longRanges=new Map<string,Span>()
  users=new Map<string,Set<string>>()
+ /** Formulas that read a whole column or row, by its letter or number. */
+ stripes=new Map<string,Set<string>>()
+ striped=new Map<string,[Grid,string][]>()
+ /** Formulas to work out again after every edit. */
+ volatile=new Set<string>()
+ private corner?:[number,number]
  refs=new Map<string,Set<string>>()
  iterations?:Map<string,Convergence>
  merged?:Map<string,Merge>
@@ -384,7 +486,20 @@ export class Grid{
   if(arrayFormula.test(s)){this.arrays.add(id);this.arrayState.count++}
   if(this.arrayState.count)this.arrayState.dirty=true
   if(s)this.cells.set(id,s);else this.cells.delete(id)
-  if(!this.longRanges.size&&!this.users.has(id)&&!this.refs.has(id)){this.cache.delete(id);return}
+  if(s.startsWith('=')&&volatile.test(s.replace(/"(?:""|[^"])*"/g,'')))this.volatile.add(id);else if(this.volatile.size)this.volatile.delete(id)
+  this.corner=undefined
+  this.invalidate(id)
+ }
+ /** The last column and row in use. */
+ extent():[number,number]{
+  if(this.corner&&!this.arrayState.count)return this.corner
+  let x=1,y=1
+  for(const list of [this.cells,this.spills])for(const id of list.keys()){const [a,b]=point(id);if(a>x)x=a;if(b>y)y=b}
+  return this.corner=[x,y]
+ }
+ /** Forgets the results of a cell and of every formula that depends on it. */
+ invalidate(id:string){
+  if(!this.longRanges.size&&!this.stripes.size&&!this.users.has(id)&&!this.refs.has(id)&&!this.striped.has(id)){this.cache.delete(id);return}
   // Each edge points back to a formula, including formulas on other sheets.
   const pending:[Grid,string][]=[[this,id]],seen=new Set<string>()
   for(const [grid,key] of pending){
@@ -393,9 +508,15 @@ export class Grid{
    seen.add(tag)
    grid.iterations?.delete(key);grid.cache.delete(key)
    for(const [owner,span] of grid.longRanges)if(inSpan(span,key))pending.push([grid,owner])
-   for(const user of grid.users.get(key)||[]){
+   const follow=(user:string)=>{
     const cut=user.indexOf('!')
     pending.push(cut<0?[grid,user]:[grid.book![Number(user.slice(0,cut))].grid,user.slice(cut+1)])
+   }
+   for(const user of grid.users.get(key)||[])follow(user)
+   if(grid.stripes.size){
+    const split=key.search(/\d/)
+    for(const user of grid.stripes.get(key.slice(0,split))||[])follow(user)
+    for(const user of grid.stripes.get(key.slice(split))||[])follow(user)
    }
    grid.detach(key)
   }
@@ -408,6 +529,12 @@ export class Grid{
  }
  detach(id:string){
   this.longRanges.delete(id)
+  for(const [source,stripe] of this.striped.get(id)||[]){
+   const users=source.stripes.get(stripe)
+   users?.delete(source===this?id:this.prefix+id)
+   if(users&&!users.size)source.stripes.delete(stripe)
+  }
+  this.striped.delete(id)
   for(const ref of this.refs.get(id)||[]){
    const [source,key]=this.target(ref)
    const users=source?.users.get(key)
@@ -469,7 +596,15 @@ export class Grid{
     source.users.get(id)!.add(source===this?k:this.prefix+k)
     return source===this?calc(id) as Value:source.value(id,limit,open)
    }
-   const formula=resolveTables(raw.slice(1),k,this.owner?.tables,readCell)
+   const formula=resolveStripes(resolveTables(raw.slice(1),k,this.owner?.tables,readCell),(sheet,stripe)=>{
+    const [source]=this.target(sheet+'A1')
+    if(!source)fail('#REF!')
+    if(!source.stripes.has(stripe))source.stripes.set(stripe,new Set())
+    source.stripes.get(stripe)!.add(source===this?k:this.prefix+k)
+    if(!this.striped.has(k))this.striped.set(k,[])
+    this.striped.get(k)!.push([source,stripe])
+    return source.extent()
+   })
    let remaining=limit.perFormula??0
    const tick=limit.perFormula===undefined?step:()=>{step();if(--remaining<0)fail('#LIMIT!')}
    const empty=(ref:string)=>{
@@ -482,7 +617,7 @@ export class Grid{
    if(span)this.longRanges.set(k,span)
    const result=span?summarizeColumn(span,k=>calc(k) as Value):expression(formula,readCell,undefined,tick,null,empty,trace?(text,v)=>{
     if(trace.steps.length<100&&!Array.isArray(v))trace.steps.push([text.slice(0,1024),v])
-   }:null)
+   }:null,ref=>{const [source,address]=this.target(ref);return source?.cells.get(address)||''})
    if(span&&trace)trace.steps.push([formula,result as number])
    if(Array.isArray(result)){
     if(build&&k===id)return result
@@ -540,7 +675,7 @@ export function link(sheets:GridSheet[]){
   const grid=owner.grid;grid.owner=owner;grid.lookup=lookup;grid.prefix=i+'!'
   grid.arrayState=state
   grid.merged=indexMerges(owner.merges,grid.cells)
-  grid.iterations=new Map();grid.book=sheets;grid.cache.clear();grid.refs.clear();grid.users.clear();grid.longRanges.clear()
+  grid.iterations=new Map();grid.book=sheets;grid.cache.clear();grid.refs.clear();grid.users.clear();grid.longRanges.clear();grid.stripes.clear();grid.striped.clear()
  }
 }
 function normal(x:number){
@@ -559,11 +694,15 @@ function normal(x:number){
  }
  return x<0?tail:1-tail
 }
-export const functions='NORMSDIST NORMDIST TRUE FALSE NA SUM AVERAGE MIN MAX COUNT ROUND ABS IF COUNTA PRODUCT MEDIAN SUMSQ AND OR NOT MOD POWER SQRT INT SIGN PI EXP LN LOG10 FLOOR CEILING LEN LOWER UPPER TRIM LEFT RIGHT MID CONCAT EXACT VALUE ISNUMBER ISTEXT COUNTIF SUMIF LARGE SMALL RANK INDEX MATCH VLOOKUP HLOOKUP XMATCH XLOOKUP PV FV PMT NPV EFFECT NOMINAL SYD IPMT PPMT XNPV DATE YEAR MONTH DAY EDATE EOMONTH DAYS STDEV VAR PERCENTILE CORREL NPER SLN SEQUENCE TRANSPOSE SORT UNIQUE FILTER SUMPRODUCT COUNTIFS SUMIFS IFERROR IFNA ISERROR ISNA ISERR AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROWS COLUMNS TEXTJOIN CONCATENATE CLEAN PROPER FIND SUBSTITUTE REPLACE REPT UNICHAR UNICODE ROUNDUP ROUNDDOWN TRUNC QUOTIENT EVEN ODD ISEVEN ISODD FACT GCD LCM LOG DEGREES RADIANS SIN COS TAN ASIN ACOS ATAN SINH COSH TANH STDEVP VARP TIME HOUR MINUTE SECOND WEEKDAY'.split(' ')
+export const functions='NORMSDIST NORMDIST TRUE FALSE NA SUM AVERAGE MIN MAX COUNT ROUND ABS IF COUNTA PRODUCT MEDIAN SUMSQ AND OR NOT MOD POWER SQRT INT SIGN PI EXP LN LOG10 FLOOR CEILING LEN LOWER UPPER TRIM LEFT RIGHT MID CONCAT EXACT VALUE ISNUMBER ISTEXT COUNTIF SUMIF LARGE SMALL RANK INDEX MATCH VLOOKUP HLOOKUP XMATCH XLOOKUP PV FV PMT NPV EFFECT NOMINAL SYD IPMT PPMT XNPV DATE YEAR MONTH DAY EDATE EOMONTH DAYS STDEV VAR PERCENTILE CORREL NPER SLN SEQUENCE TRANSPOSE SORT UNIQUE FILTER SUMPRODUCT COUNTIFS SUMIFS IFERROR IFNA ISERROR ISNA ISERR AVERAGEIF AVERAGEIFS MAXIFS MINIFS COUNTBLANK ROWS COLUMNS TEXTJOIN CONCATENATE CLEAN PROPER FIND SUBSTITUTE REPLACE REPT UNICHAR UNICODE ROUNDUP ROUNDDOWN TRUNC QUOTIENT EVEN ODD ISEVEN ISODD FACT GCD LCM LOG DEGREES RADIANS SIN COS TAN ASIN ACOS ATAN SINH COSH TANH STDEVP VARP TIME HOUR MINUTE SECOND WEEKDAY'.split(' ').concat(extra)
+/** Random numbers differ between calculations, so only one place may work them out. */
+export const isRandom=(grid:Grid)=>[...grid.volatile].some(id=>random.test(grid.cells.get(id)||''))
 function more(key:string,args:Value[],nums:number[]=[],groups:Group[]=[]):Result{
  const [a,b,c]=args as (Value|undefined)[] as Value[]
  const s=String(a??''),n=()=>numeric(a),k=()=>numeric(b)
  const ordered=()=>nums.slice().sort((a,b)=>a-b)
+ const known=extraFunction(key,args,nums,groups)
+ if(known!==undefined)return known
  switch(key){
   case 'SEQUENCE':case 'TRANSPOSE':case 'SORT':case 'UNIQUE':case 'FILTER':return arrayOutput(key,groups)
   case 'SUMPRODUCT':{

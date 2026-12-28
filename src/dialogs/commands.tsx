@@ -1,7 +1,8 @@
 import {useState,type KeyboardEvent} from 'react'
 import {attempt,closeDialog,hidePanel,openDialog,togglePanel} from '../calc/book'
 import {app,sheet,type Section} from '../calc/state'
-import {fitColumns} from '../calc/tools'
+import {menuPaste} from '../calc/clipboard'
+import {fitColumns,lineTools} from '../calc/tools'
 import {sections} from '../components/sections'
 import {Button,Field} from '../components/ui'
 import {functions} from '../core/engine'
@@ -25,6 +26,9 @@ function commands():Command[]{
  const aliases:Partial<Record<Section,string>>={layout:t('freeze width height','inmovilizar ancho altura'),data:t('validation filter sort','validación filtro ordenar'),review:t('lock errors','bloquear errores'),insert:t('chart','gráfico'),script:'penko script'}
  return [
   [t('Open workbook','Abrir libro'),chooseFile,'xlsx csv ods'],
+  ...lineTools(),
+  [t('Paste special','Pegado especial'),()=>menuPaste(true),'values valores'],
+  [t('Borders','Bordes'),()=>open('home'),'lines líneas'],
   [t('Merge cells','Combinar celdas'),()=>open('layout'),'unmerge separar'],
   [t('AutoFit columns','Autoajustar columnas'),()=>fitColumns(),'width ancho'],
   [t('Save a copy','Guardar una copia'),save,'xlsx csv ods pcalcx'],

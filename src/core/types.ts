@@ -11,12 +11,14 @@ export type Rows=Row[]
 /** Picks the text for the current language. */
 export type Translate=(en:string,es:string)=>string
 
-export type NumberFormat='decimal'|'percent'|'currency'|'euro'|'sterling'|'integer'|'date'
+export type NumberFormat='decimal'|'percent'|'currency'|'euro'|'sterling'|'integer'|'date'|'datetime'|'time'
 export type Align='left'|'center'|'right'
 export type Visual='bars'|'scale'|'duplicates'|'average'
 export interface CellStyle{
  bold?:boolean;italic?:boolean;underline?:boolean;wrap?:boolean;locked?:boolean
  bg?:string|null;color?:string|null;align?:Align|null;format?:NumberFormat|null;size?:number
+ /** Sides with a line: t, r, b and l. */
+ border?:string|null
  note?:string;choices?:string[]|null;visual?:Visual|null;scope?:string|null
  above?:number|null;below?:number|null;rule?:'number'|'positive'|null
 }

@@ -92,7 +92,8 @@ test('sheet name quoting, cross sheet sums, invalidation and cycles',()=>{
  a.set('A1','1');assert.equal(b.value('D1'),14)
 })
 test('new formulas cover every advertised family',()=>{
- const g=new Grid([['A1','1'],['A2','4'],['A3','7']])
+ const g=new Grid([['A1','1'],['A2','4'],['A3','7'],['H1','-100'],['H2','110'],['H3','0'],['I1','45292'],['I2','45657']])
+ const close:Record<string,number>={IRR:.1,XIRR:.1,RATE:.02922854}
  const fixtures={
   'IFERROR(1/0,42)':42,'IFNA(NA(),7)':7,'ISNA(NA())':true,'ISERR(1/0)':true,'ISERROR(NA())':true,
   'AVERAGEIF(A1:A3,">1")':5.5,'AVERAGEIFS(A1:A3,A1:A3,"<7")':2.5,'MINIFS(A1:A3,A1:A3,">1")':4,'MAXIFS(A1:A3,A1:A3,"<7")':4,
@@ -119,10 +120,57 @@ test('new formulas cover every advertised family',()=>{
   'LOWER("ABC")':'abc','TRIM(" a   b ")':'a b','LEFT("xyz",2)':'xy','RIGHT("xyz",2)':'yz',
   'MID("abcd",2,2)':'bc','CONCAT("A","B")':'AB','EXACT("A","a")':false,'VALUE("41")':41,
   'ISNUMBER(A1)':true,'ISTEXT("a")':true,'COUNTIF(A1:A3,">3")':2,'SUMIF(A1:A3,">3")':11,
-  'LARGE(A1:A3,2)':4,'SMALL(A1:A3,1)':1,'RANK(4,A1:A3)':2
+  'LARGE(A1:A3,2)':4,'SMALL(A1:A3,1)':1,'RANK(4,A1:A3)':2,
+  'TODAY()>45000':true,
+  'NOW()>=TODAY()':true,
+  'RAND()<1':true,
+  'RANDBETWEEN(3,3)':3,
+  'CHOOSE(2,"a","b")':"b",
+  'IFS(1>2,"a",TRUE,"b")':"b",
+  'SWITCH(2,1,"one",2,"two","other")':"two",
+  'SUBTOTAL(9,A1:A3)':12,
+  'INDIRECT("A"&2)':4,
+  'OFFSET(A1,1,0)':4,
+  'TEXT(1234.5,"$#,##0.00")':"$1,234.50",
+  'DATEVALUE("2024-01-01")':45292,
+  'TIMEVALUE("6:00 PM")':.75,
+  'DATEDIF(DATE(2020,2,15),DATE(2024,1,1),"Y")':3,
+  'NETWORKDAYS(DATE(2024,1,1),DATE(2024,1,31))':23,
+  'WORKDAY(DATE(2024,1,1),5)':45299,
+  'WEEKNUM(DATE(2024,12,31))':53,
+  'ISOWEEKNUM(DATE(2024,12,31))':1,
+  'ISBLANK(A9)':true,
+  'ISLOGICAL(TRUE)':true,
+  'ISFORMULA(A1)':false,
+  'SEARCH("N?O","penko")':3,
+  'TEXTBEFORE("a-b-c","-")':"a",
+  'TEXTAFTER("a-b-c","-",-1)':"c",
+  'CHAR(65)':"A",
+  'CODE("A")':65,
+  'XOR(TRUE,FALSE)':true,
+  'MODE(1,2,2,3)':2,
+  'QUARTILE(A1:A3,1)':2.5,
+  'SLOPE(A1:A3,A1:A3)':1,
+  'INTERCEPT(A1:A3,A1:A3)':0,
+  'RSQ(A1:A3,A1:A3)':1,
+  'FORECAST(10,A1:A3,A1:A3)':10,
+  'AVERAGEA(A1:A3)':4,
+  'COUNTUNIQUE(1,1,2)':2,
+  'GEOMEAN(4,4)':4,
+  'MROUND(7.3,0.5)':7.5,
+  'ATAN2(1,0)':0,
+  'COMBIN(5,2)':10,
+  'PERMUT(5,2)':20,
+  'DB(1000,100,5,1)':369,
+  'DDB(1000,100,5,1)':400,
+  'IRR(H1:H3)':'close','XIRR(H1:H2,I1:I2)':'close','RATE(12,-10,100)':'close'
  }
  assert.deepEqual(new Set(functions),new Set(Object.keys(fixtures).map(k=>k.split('(')[0])))
- for(const [code,out] of Object.entries(fixtures)){g.set('B1','='+code);assert.equal(g.show('B1'),out,code)}
+ for(const [code,out] of Object.entries(fixtures)){
+  g.set('B1','='+code)
+  if(out==='close')assert.ok(Math.abs(Number(g.show('B1'))-close[code.split('(')[0]])<1e-7,code+' '+g.show('B1'))
+  else assert.equal(g.show('B1'),out,code)
+ }
 })
 test('named table binding, step trace, IF, styling and guarded writes',()=>{
  const g=new Grid([['A1','Total'],['B1','Unit cost'],['C1','Qty'],['C2','4'],['B2','2']])
@@ -832,4 +880,55 @@ test('XML exports refuse invalid text and preserve carriage returns and emoji',a
   for(const bad of ['a\u0001b','x\ud800'])assert.throws(()=>write(book(bad)),/#XML!/)
   assert.match(await write(book('a\r🐧')).text(),/a&#13;🐧/)
  }
+})
+
+import {readEntry} from '../src/core/files'
+import {movePlan,resizePlan} from '../src/core/structure'
+import {continueSeries} from '../src/core/fill'
+test('whole columns and rows follow later entries on any sheet',()=>{
+ const one=new Grid([['A1','2'],['A2','3'],['C1','=SUM(A:A)'],['C2','=SUMIF(A:A,">2",B:B)'],['C3','=SUM(1:1)-C1']]),two=new Grid([['B1','=COUNT(One!A:A)']])
+ prepare([{name:'One',grid:one},{name:'Two',grid:two}])
+ assert.equal(one.value('C1'),5);assert.equal(two.value('B1'),2)
+ one.set('A9','10');one.set('B9','7')
+ assert.equal(one.value('C1'),15);assert.equal(two.value('B1'),3);assert.equal(one.value('C2'),7)
+ one.set('A10','=SUM(A:A)');assert.equal(one.show('A10'),'#CYCLE!')
+ assert.equal(shift('=SUM(A:A)+SUM($B:$B)+SUM(2:3)',1,2),'=SUM(B:B)+SUM($B:$B)+SUM(4:5)')
+})
+test('subtotals are not counted twice and errors in other branches stay hidden',()=>{
+ const g=new Grid([['A1','5'],['A2','=SUBTOTAL(9,A1:A1)'],['A3','=SUBTOTAL(9,A1:A2)'],['B1','=IFS(TRUE,1,1/0,2)'],['B2','=CHOOSE(1,4,1/0)'],['B3','=SWITCH(1,1,"x",1/0,2)'],['B4','=SUM(OFFSET(A1,0,0,1,1))+SUM(INDIRECT("A1:A2"))'],['B5','=IFS(FALSE,1)']])
+ assert.equal(g.value('A3'),5);assert.equal(g.value('B1'),1);assert.equal(g.value('B2'),4);assert.equal(g.value('B3'),'x');assert.equal(g.value('B4'),15);assert.equal(g.show('B5'),'#N/A')
+})
+test('typed values are read as amounts, percentages, dates and times',()=>{
+ const read=(s:string,es=false)=>{const {raw,format}=readEntry(s,es);return raw+' '+(format||'')}
+ for(const [typed,expected] of [['50%','0.5 percent'],['$1,200.50','1200.5 currency'],['-$5','-5 currency'],['(1,200)','-1200 integer'],['€3','3 euro'],['1,200','1200 integer'],['12/28/2026','46384 date'],['28/12/2026','46384 date'],['28 Dec 2026','46384 date'],['2:30 PM','0.6041666666666666 time'],['2026-12-28 06:00','46384.25 datetime'],['007',"'007 "],['1,20','1,20 '],['Room 4','Room 4 '],['=A1','=A1 '],["'50%","'50% "],['2026-02-30','2026-02-30 ']])assert.equal(read(typed),expected,typed)
+ assert.equal(read('3/4/2026',true),'46115 date');assert.equal(read('3/4/2026'),'46085 date')
+})
+test('inserting and deleting lines keeps every reference on the same cells',()=>{
+ const make=()=>{
+  const g=new Grid([['A1','1'],['A2','2'],['A3','3'],['B1','=SUM(A1:A3)'],['B2','=$A$3&"A3"'],['B3','=SUM(A:A)'],['B4','=A2']]),other=new Grid([['A1',"='My data'!A3+A3"]])
+  return prepare([{name:'My data',grid:g,merges:['C2:D3'],tables:{List:'A1:A3'},heights:{3:50},chart:{range:'A2:B3',type:'bar'}},{name:'Two',grid:other}])
+ }
+ const after=(plan:ReturnType<typeof resizePlan>)=>Object.fromEntries(plan.changes.map(([id,,v])=>[id,v])),meta=(plan:ReturnType<typeof resizePlan>)=>Object.fromEntries(plan.metadata.map(m=>[m[0],m[2]]))
+ const add=resizePlan(make(),0,true,2,2)
+ assert.equal(after(add).B1,'=SUM(A1:A5)');assert.equal(after(add).B4,'=$A$5&"A3"');assert.equal(after(add).B5,'=SUM(A:A)');assert.equal(after(add).B6,'=A4')
+ assert.deepEqual(add.renamed,[[1,'A1',"='My data'!A3+A3","='My data'!A5+A3"]])
+ assert.deepEqual(meta(add).merges,['C4:D5']);assert.deepEqual(meta(add).tables,{List:'A1:A5'});assert.deepEqual(meta(add).heights,{5:50});assert.equal((meta(add).chart as Chart).range,'A4:B5')
+ const drop=resizePlan(make(),0,true,2,-1)
+ assert.equal(after(drop).B1,'=SUM(A1:A2)');assert.equal(after(drop).B3,'=#REF!');assert.equal(after(drop).B2,'=SUM(A:A)')
+ const side=resizePlan(make(),0,false,1,-1)
+ assert.equal(after(side).A1,'=SUM(#REF!)');assert.equal(after(side).A3,'=SUM(#REF!)')
+ const move=movePlan(make(),0,[1,3,1,3],5,0)
+ assert.equal(after(move).F3,'3');assert.equal(after(move).B2,'=$F$3&"A3"');assert.equal(after(move).B1,undefined)
+})
+test('dragging continues numbers, names and dates',()=>{
+ assert.deepEqual(continueSeries(['1','3'],3,true),['5','7','9']);assert.deepEqual(continueSeries(['1','3'],2,true,true),['-1','-3'])
+ assert.deepEqual(continueSeries(['4'],2,true),['4','4']);assert.deepEqual(continueSeries(['46384'],2,true,false,true),['46385','46386'])
+ assert.deepEqual(continueSeries(['Nov'],3,true),['Dec','Jan','Feb']);assert.deepEqual(continueSeries(['Week 1'],2,true),['Week 2','Week 3'])
+ assert.deepEqual(continueSeries(['=A1*2'],2,true),['=A2*2','=A3*2']);assert.deepEqual(continueSeries(['a','b'],3,true),['a','b','a'])
+})
+test('borders, wrapping and time formats survive a save',()=>{
+ const styles:Styles=new Map([['A1',{border:'trbl',wrap:true,format:'datetime',size:24}],['A2',{visual:'bars',scope:'xlsx0'}]])
+ const back=unpack(pack(prepare([{name:'One',grid:new Grid([['A1','46384.25'],['A2','3']]),styles}])))[0]
+ assert.deepEqual(back.styles.get('A1'),{border:'trbl',wrap:true,format:'datetime',size:24});assert.equal(back.styles.get('A2')?.visual,'bars')
+ assert.equal(display(46384.25,{format:'datetime'},false),'2026-12-28 06:00')
 })

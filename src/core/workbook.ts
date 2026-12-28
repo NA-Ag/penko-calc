@@ -1,3 +1,4 @@
+import {clock,dateOf} from './dates'
 import {validateViews} from './insights'
 import {checkSeries,validAnchor,type Chart,type ChartKind} from './charts'
 import {flowSpec,joinSpec,recipe,trend} from './analysis'
@@ -13,12 +14,15 @@ const cleanStyle=(obj:CellStyle):CellStyle=>{
  for(const key of ['bold','italic','underline','wrap','locked'] as const)if(obj[key])out[key]=true
  for(const key of ['bg','color'] as const)if(isColor(obj[key]))out[key]=obj[key]
  if(['left','center','right'].includes(obj.align!))out.align=obj.align
- if(['decimal','percent','currency','euro','sterling','integer','date'].includes(obj.format!))out.format=obj.format
- if([11,12,14,16,18,20].includes(obj.size!))out.size=obj.size
+ if(['decimal','percent','currency','euro','sterling','integer','date','datetime','time'].includes(obj.format!))out.format=obj.format
+ if([9,10,11,12,14,16,18,20,24,28,36].includes(obj.size!))out.size=obj.size
+ if(typeof obj.border==='string'&&/^[trbl]{1,4}$/.test(obj.border))out.border=obj.border
  if(typeof obj.note==='string')out.note=obj.note.slice(0,1000)
  if(Array.isArray(obj.choices)&&obj.choices.length&&obj.choices.length<=100&&obj.choices.every(v=>typeof v==='string'&&v&&v.length<=120))out.choices=obj.choices
  if(['bars','scale','duplicates','average'].includes(obj.visual!)&&typeof obj.scope==='string'&&obj.scope.length<=32){
-  limits(obj.scope);out.visual=obj.visual;out.scope=obj.scope
+  // Rules read from Excel over several areas carry a name instead of an address.
+  if(!/^xlsx\d+$/.test(obj.scope))limits(obj.scope)
+  out.visual=obj.visual;out.scope=obj.scope
  }
  if(Number.isFinite(obj.above))out.above=obj.above
  if(Number.isFinite(obj.below))out.below=obj.below
@@ -77,9 +81,10 @@ const formatters=new Map<string,Intl.NumberFormat>()
 /** How a value reads in its cell. */
 export function display(v:Value,style:CellStyle|undefined,es:boolean):string{
  if(typeof v!=='number'||!style?.format)return String(v)
- if(style.format==='date'){
-  const d=new Date(Date.UTC(1899,11,30)+(Math.floor(v)+(v>=1&&v<60?1:0))*86400000)
-  return Number.isNaN(+d)?'#NUM!':d.toISOString().slice(0,10)
+ if(style.format==='time')return clock(v)
+ if(style.format==='date'||style.format==='datetime'){
+  const d=dateOf(v)
+  return Number.isNaN(+d)?'#NUM!':d.toISOString().slice(0,10)+(style.format==='datetime'?' '+clock(v):'')
  }
  const locale=es?'es-MX':'en-US'
  const key=locale+':'+style.format

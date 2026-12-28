@@ -5,6 +5,7 @@ import {icon} from 'virtual:runtime'
 import {addSheet,closeDialog,confirmReplace,enter,focusMode,fresh,hidePanel,record,redo,select,setTitle,sumSelection,switchTo,togglePanel,toggleTheme,undo} from './calc/book'
 import {app,emit,key,narrow,useApp} from './calc/state'
 import {setZoom} from './calc/tools'
+import {stopPointing,suggest} from './calc/typing'
 import {dom} from './calc/viewport'
 import {Panel} from './components/Panel'
 import {sections} from './components/sections'
@@ -16,9 +17,12 @@ import {chooseFile,filesMenu,help,library,openFile,save,settings,switchLanguage,
 import {renameDialog} from './dialogs/rename'
 import {templates} from './dialogs/templates'
 import {Icon,type IconName} from './icons'
-import {t,useLanguage} from './language'
+import {spanish,t,useLanguage} from './language'
 import {PrivatePanel} from './private/PrivatePanel'
 import {vault} from './private/workspace'
+import {safeToClose} from './saving/autosave'
+import {keepPreferences} from './saving/preferences'
+import {SaveNotice,SaveStatus} from './saving/SavedFiles'
 
 const recordHint=()=>t('Record cell writes, bold, colours, sorts and charts on one sheet. Stop appends code to Studio.','Graba cambios de celda, negrita, colores, orden y gráficos en una hoja. Parar añade el código al editor.')
 function Header(){
@@ -90,7 +94,7 @@ function FormulaBar(){
    }catch{e.currentTarget.select()}
   }}/>
   <i><button id="fx" type="button" aria-label={t('Formula tools','Herramientas de fórmulas')} onClick={()=>togglePanel('formulas')}>ƒx</button></i>
-  <input id="raw" ref={el=>{if(el)dom.raw=el}} aria-label={t('Formula','Fórmula')} autoComplete="off" spellCheck={false} maxLength={32767} readOnly={view.readOnly} onKeyDown={editKeys} onBlur={e=>{if(!e.currentTarget.readOnly)commitText(e.currentTarget.value)}}/>
+  <input id="raw" ref={el=>{if(el)dom.raw=el}} aria-label={t('Formula','Fórmula')} autoComplete="off" spellCheck={false} maxLength={32767} readOnly={view.readOnly} onKeyDown={editKeys} onInput={e=>{stopPointing();suggest(e.currentTarget)}} onBlur={e=>{stopPointing();suggest(null);if(!e.currentTarget.readOnly)commitText(e.currentTarget.value)}}/>
   <select id="picker" hidden={!view.choices} aria-label={pick} value={view.choices?.includes(view.picked)?view.picked:''} onChange={e=>enter([[key(),e.target.value?"'"+e.target.value:'']])}>
    <option value="">{pick}</option>{view.choices?.map(value=><option key={value}>{value}</option>)}
   </select>
@@ -103,7 +107,7 @@ function Footer(){
  return <footer>
   <button id="add" type="button" aria-label={t('Add sheet','Añadir hoja')} onClick={addSheet}>＋</button>
   <div id="tabs" ref={tabs}>{sheets.map((s,i)=><button key={i} type="button" className={[i===active&&'current',s.protection&&'protectedSheet'].filter(Boolean).join(' ')} title={i===active?t('Rename sheet','Renombrar hoja'):s.name} onClick={()=>i===active?renameDialog():switchTo(i)}>{s.name}</button>)}</div>
-  <span id="stats">{view.stats}</span><output>{(dirty?'● ':'')+view.status}</output>
+  <span id="stats">{view.stats}</span><SaveStatus dirty={dirty}/><output>{view.status}</output>
   <button id="zoom" type="button" onClick={()=>setZoom(zoom>=1.5?.75:zoom+.25)}>{Math.round(zoom*100)+'%'}</button>
  </footer>
 }
@@ -141,7 +145,7 @@ function useWindow(){
   function pointerdown(e:PointerEvent){
    if(narrow()&&!app.leftClosed&&!(e.target instanceof Element&&e.target.closest('#tools,#left'))){app.leftClosed=true;emit()}
   }
-  const leaving=(e:BeforeUnloadEvent)=>{if(app.dirty){e.preventDefault();e.returnValue=true}}
+  const leaving=(e:BeforeUnloadEvent)=>{if(app.dirty&&!safeToClose()){e.preventDefault();e.returnValue=true}}
   phone.addEventListener('change',resize);addEventListener('keydown',keydown);document.addEventListener('pointerdown',pointerdown);addEventListener('beforeunload',leaving)
   return()=>{phone.removeEventListener('change',resize);removeEventListener('keydown',keydown);document.removeEventListener('pointerdown',pointerdown);removeEventListener('beforeunload',leaving)}
  },[])
@@ -153,11 +157,12 @@ export function App(){
   const {classList}=document.body
   classList.toggle('dark',s.dark);classList.toggle('focus',s.focus);classList.toggle('leftClosed',s.leftClosed);classList.toggle('rightClosed',s.rightClosed)
  },[s.dark,s.focus,s.leftClosed,s.rightClosed])
+ useEffect(()=>keepPreferences({dark:s.dark,lines:s.lines,zoom:s.zoom,spanish:spanish()}))
  useEffect(()=>{document.title=(s.title||'Penko Calc')+' · Penko Calc'},[s.title])
  return <>
   <Header/><Tools/><Ribbon/><Panel/><FormulaBar/><SheetView/><Footer/>
   <input ref={el=>{if(el)dom.file=el}} type="file" id="file" accept=".xlsx,.ods,.csv,.tsv,.pcalc,.pcalcx" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void openFile(file);e.target.value=''}}/>
-  <MainDialog/><PrivatePanel/>
+  <MainDialog/><PrivatePanel/><SaveNotice/>
   {s.paper&&createPortal(<div id="paper">{s.paper}</div>,document.body)}
  </>
 }

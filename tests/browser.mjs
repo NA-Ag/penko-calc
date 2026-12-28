@@ -39,8 +39,9 @@ for(const engine of [chromium,firefox]){
   await other.setInputFiles('#file',base+'.pcalc');await shows(other,'D7',1506)
 
   // Every tool opens and closes without an error.
-  await p.keyboard.press('Control+k')
-  const tools=(await p.locator('.commandList button').allTextContents()).filter(name=>!name.endsWith('(…)')&&name!=='Open workbook')
+  // Inserting and deleting lines changes the sheet, so tests/editing.mjs covers it.
+  await jump(p,'A1:D6');await p.keyboard.press('Control+k')
+  const tools=(await p.locator('.commandList button').allTextContents()).filter(name=>!name.endsWith('(…)')&&name!=='Open workbook'&&!/^(Insert|Delete) \d/.test(name))
   await p.keyboard.press('Escape')
   assert.ok(tools.length>=40,'tools '+tools.length)
   for(const name of tools){
