@@ -4,6 +4,7 @@ import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import {build,type Plugin,type Rollup} from 'vite'
 import {defineConfig} from 'vitest/config'
+import {introStyle,website} from './website'
 
 const local=(name:string)=>path.resolve(import.meta.dirname,name)
 const read=(name:string)=>fs.readFileSync(local(name),'utf8')
@@ -65,9 +66,9 @@ function distribution():Plugin{
    const files=new Map<string,string>()
    const css=styles(Object.values(output) as Rollup.RollupOutput['output'])
    for(const [name,file] of Object.entries(output))if(file.type==='asset')delete output[name];else files.set(name,file.code)
-   files.set('style.css',css);files.set('icon.svg',read('src/icon.svg'))
+   files.set('style.css',css+introStyle);files.set('icon.svg',read('src/icon.svg'))
    for(const [name,file] of Object.entries(guides))files.set(name,read(file))
-   files.set('index.html',page("default-src 'self'; connect-src 'self'",'<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">','<script type="module" src="app.js"></script>'))
+   files.set('index.html',website(page("default-src 'self'; connect-src 'self'",'<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">','<script type="module" src="app.js"></script>'),false))
 
    const single=await bundle('src/main.tsx',[runtime('portable')])
    // The hash in the policy covers the script exactly as the browser reads it.

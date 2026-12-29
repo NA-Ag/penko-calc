@@ -150,6 +150,8 @@ function useWindow(){
   return()=>{phone.removeEventListener('change',resize);removeEventListener('keydown',keydown);document.removeEventListener('pointerdown',pointerdown);removeEventListener('beforeunload',leaving)}
  },[])
 }
+// The website's own title stays until there is a real workbook name.
+const pageTitle=document.title
 export function App(){
  const s=useApp()
  useLanguage();useWindow()
@@ -158,7 +160,7 @@ export function App(){
   classList.toggle('dark',s.dark);classList.toggle('focus',s.focus);classList.toggle('leftClosed',s.leftClosed);classList.toggle('rightClosed',s.rightClosed)
  },[s.dark,s.focus,s.leftClosed,s.rightClosed])
  useEffect(()=>keepPreferences({dark:s.dark,lines:s.lines,zoom:s.zoom,spanish:spanish()}))
- useEffect(()=>{document.title=(s.title||'Penko Calc')+' · Penko Calc'},[s.title])
+ useEffect(()=>{document.title=s.title&&s.title!==t('Classroom supplies','Material escolar')?s.title+' · Penko Calc':pageTitle},[s.title])
  return <>
   <Header/><Tools/><Ribbon/><Panel/><FormulaBar/><SheetView/><Footer/>
   <input ref={el=>{if(el)dom.file=el}} type="file" id="file" accept=".xlsx,.ods,.csv,.tsv,.pcalc,.pcalcx" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void openFile(file);e.target.value=''}}/>

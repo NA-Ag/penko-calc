@@ -1,0 +1,14 @@
+{
+  "name": "Penko Calc",
+  "url": "https://calc.penkosoftware.org/",
+  "code": "https://github.com/NA-Ag/penko-calc",
+  "title": "Penko Calc: free private spreadsheet that works offline",
+  "description": "A free, open-source spreadsheet that runs in your browser. Formulas, charts, pivot tables and Excel files, with no account and nothing uploaded.",
+  "category": "BusinessApplication",
+  "intro": "A free, private spreadsheet that opens in your browser and works without internet.",
+  "points": [
+    "Formulas, charts, pivot tables and dashboards",
+    "Opens and saves Excel and CSV files",
+    "Saves your work by itself on your device"
+  ]
+}
